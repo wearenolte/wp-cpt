@@ -47,3 +47,39 @@ add_action( 'init', function() {
 
 The example above allow you to create a new testimonial post type on
 your theme.
+
+## Taxonomies
+
+Use the `taxonomies` option to attach taxonomies to the custom post type.
+A value without options attaches an existing taxonomy (for example
+`category` or `post_tag`), a value with options registers a new taxonomy
+with default labels built from the `singular` and `plural` names:
+
+```php
+add_action( 'init', function() {
+    $books = new \Lean\Cpt([
+        'singular' => 'Book',
+        'plural' => 'Books',
+        'post_type' => 'book',
+        'slug' => 'book',
+        'taxonomies' => [
+            'category',
+            'genre' => [
+                'singular' => 'Genre',
+                'plural' => 'Genres',
+                'slug' => 'book-genre',
+                // Optional, overwrites the default labels.
+                'labels' => [],
+                // Optional, overwrites the arguments sent to register_taxonomy.
+                'args' => [ 'hierarchical' => true ],
+            ],
+        ],
+    ]);
+    $books->init();
+});
+```
+
+Taxonomies can also be added before calling `init()` with
+`$books->add_taxonomy( 'genre', [ 'singular' => 'Genre', 'plural' => 'Genres' ] )`.
+A taxonomy that already exists is only attached to the post type and its
+options are ignored, so the same taxonomy can be shared between post types.

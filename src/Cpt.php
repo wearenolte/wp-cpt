@@ -94,6 +94,17 @@ class Cpt {
 	];
 
 	/**
+	 * Taxonomies to attach to the CPT, keyed by taxonomy name. An empty array
+	 * as value attaches an existing taxonomy, a non empty array holds the
+	 * options used to register a new one.
+	 *
+	 * @since 1.1.0
+	 * @access protected
+	 * @var array
+	 */
+	protected $taxonomies = [];
+
+	/**
 	 * Has all of the arguments to be used to create the CPT.
 	 *
 	 * @since 0.1.0
@@ -137,6 +148,7 @@ class Cpt {
 	 *     @type string singular Singular name of the CPT.
 	 *     @type string plural Plural name of the CPT.
 	 *     @type string slug The slug of the CPT.
+	 *     @type array taxonomies Taxonomies for the CPT, see add_taxonomy().
 	 * }
 	 */
 	public function __construct( $options = [] ) {
@@ -158,6 +170,16 @@ class Cpt {
 
 		if ( isset( $options['args'] ) ) {
 			$this->args = wp_parse_args( $options['args'], $this->args );
+		}
+
+		if ( isset( $options['taxonomies'] ) && is_array( $options['taxonomies'] ) ) {
+			foreach ( $options['taxonomies'] as $key => $value ) {
+				if ( is_int( $key ) ) {
+					$this->add_taxonomy( $value );
+				} else {
+					$this->add_taxonomy( $key, $value );
+				}
+			}
 		}
 	}
 
@@ -186,6 +208,106 @@ class Cpt {
 		if ( '' !== $this->title_placeholder ) {
 			add_filter( 'enter_title_here', [ $this, 'update_placeholder' ] );
 		}
+		return $this->register_taxonomies();
+	}
+
+	/**
+	 * Adds a taxonomy to the CPT. If the taxonomy already exists (such as
+	 * `category`, `post_tag` or one registered by another CPT) it is attached
+	 * to this CPT and the options are ignored, otherwise it is registered with
+	 * default labels built from the singular and plural names.
+	 *
+	 * Must be called before init() runs.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $taxonomy The name of the taxonomy.
+	 * @param array  $options {.
+	 *     @type string singular Singular name of the taxonomy.
+	 *     @type string plural Plural name of the taxonomy.
+	 *     @type string slug The rewrite slug of the taxonomy, defaults to its name.
+	 *     @type array labels Labels to overwrite the default ones.
+	 *     @type array args Arguments to overwrite the defaults passed to register_taxonomy.
+	 * }
+	 */
+	public function add_taxonomy( $taxonomy, $options = [] ) {
+		if ( ! is_string( $taxonomy ) || '' === $taxonomy ) {
+			return;
+		}
+		$this->taxonomies[ $taxonomy ] = is_array( $options ) ? $options : [];
+	}
+
+	/**
+	 * Registers or attaches the taxonomies added to this CPT.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return null|\WP_Error WP_Error if a taxonomy could not be registered.
+	 */
+	private function register_taxonomies() {
+		foreach ( $this->taxonomies as $taxonomy => $options ) {
+			if ( taxonomy_exists( $taxonomy ) ) {
+				register_taxonomy_for_object_type( $taxonomy, $this->post_type );
+				continue;
+			}
+			$result = register_taxonomy( $taxonomy, $this->post_type, $this->get_taxonomy_args( $taxonomy, $options ) );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Creates the arguments used to register a new taxonomy for this CPT.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $taxonomy The name of the taxonomy.
+	 * @param array  $options The options given in add_taxonomy().
+	 * @return array The arguments for register_taxonomy.
+	 */
+	private function get_taxonomy_args( $taxonomy, $options ) {
+		$singular = isset( $options['singular'] ) ? $options['singular'] : ucwords( str_replace( [ '-', '_' ], ' ', $taxonomy ) );
+		$plural   = isset( $options['plural'] ) ? $options['plural'] : $singular;
+		$slug     = isset( $options['slug'] ) ? $options['slug'] : $taxonomy;
+
+		$labels = [
+			'name'                       => $this->interpolate( '%s', $plural ),
+			'singular_name'              => $this->interpolate( '%s', $singular ),
+			'menu_name'                  => $this->interpolate( '%s', $plural ),
+			'all_items'                  => $this->interpolate( 'All %s', $plural ),
+			'edit_item'                  => $this->interpolate( 'Edit %s', $singular ),
+			'view_item'                  => $this->interpolate( 'View %s', $singular ),
+			'update_item'                => $this->interpolate( 'Update %s', $singular ),
+			'add_new_item'               => $this->interpolate( 'Add New %s', $singular ),
+			'new_item_name'              => $this->interpolate( 'New %s Name', $singular ),
+			'parent_item'                => $this->interpolate( 'Parent %s', $singular ),
+			'parent_item_colon'          => $this->interpolate( 'Parent %s:', $singular ),
+			'search_items'               => $this->interpolate( 'Search %s', $plural ),
+			'popular_items'              => $this->interpolate( 'Popular %s', $plural ),
+			'separate_items_with_commas' => $this->interpolate( 'Separate %s with commas', strtolower( $plural ) ),
+			'add_or_remove_items'        => $this->interpolate( 'Add or remove %s', strtolower( $plural ) ),
+			'choose_from_most_used'      => $this->interpolate( 'Choose from the most used %s', strtolower( $plural ) ),
+			'not_found'                  => $this->interpolate( 'No %s found.', strtolower( $plural ) ),
+		];
+		if ( isset( $options['labels'] ) ) {
+			$this->merge( $labels, $options['labels'] );
+		}
+
+		$args = [
+			'labels'            => $labels,
+			// Show a column for this taxonomy on the CPT list table.
+			'show_admin_column' => true,
+			'rewrite'           => [
+				'slug'       => $this->interpolate( '%s', $slug ),
+				'with_front' => false,
+			],
+		];
+		if ( isset( $options['args'] ) ) {
+			$args = wp_parse_args( $options['args'], $args );
+		}
+		return $args;
 	}
 
 	/**
